@@ -142,7 +142,7 @@ class DownloadService : Service() {
 
     private fun parseFilename(disposition: String?): String? {
         if (disposition.isNullOrBlank()) return null
-        val match = Regex("filename="?([^";]+)"?").find(disposition)?.groupValues?.getOrNull(1)
+        val match = Regex("""filename="?([^";]+)"?""").find(disposition)?.groupValues?.getOrNull(1)
         val clean = match?.replace(Regex("[^a-zA-Z0-9._-]"), "_")?.take(80)
         return clean?.takeIf { it.endsWith(".mp4", ignoreCase = true) }
     }
