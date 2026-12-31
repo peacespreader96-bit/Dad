@@ -247,7 +247,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Enable all 3 once — this box hides automatically."
+                        android:text="Enable both once — this box hides automatically."
                         android:textColor="#94A3B8"
                         android:textSize="12sp"
                         android:layout_marginTop="2dp"
@@ -261,38 +261,26 @@
                         <Button
                             android:id="@+id/btnPermNotif"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginEnd="8dp"
                             android:background="@drawable/bg_pill_outline"
                             android:text="Notify"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
-                            android:textSize="13sp" />
+                            android:textSize="14sp" />
 
                         <Button
-                            android:id="@+id/btnPermOverlay"
+                            android:id="@+id/btnPermHelper"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
-                            android:layout_marginHorizontal="3dp"
+                            android:layout_marginStart="8dp"
                             android:background="@drawable/bg_pill_outline"
-                            android:text="Overlay"
+                            android:text="Enable Helper"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
-                            android:textSize="13sp" />
-
-                        <Button
-                            android:id="@+id/btnPermUsage"
-                            android:layout_width="0dp"
-                            android:layout_height="44dp"
-                            android:layout_weight="1"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_pill_outline"
-                            android:text="Usage"
-                            android:textAllCaps="false"
-                            android:textColor="#FFFFFF"
-                            android:textSize="13sp" />
+                            android:textSize="14sp" />
                     </LinearLayout>
                 </LinearLayout>
 

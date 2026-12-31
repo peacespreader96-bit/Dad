@@ -42,7 +42,7 @@ object Prefs {
     }
 
     fun isFloatingEnabled(ctx: Context): Boolean =
-        sp(ctx).getBoolean(KEY_FLOATING, false)
+        sp(ctx).getBoolean(KEY_FLOATING, true)
 
     fun setFloatingEnabled(ctx: Context, enabled: Boolean) {
         sp(ctx).edit().putBoolean(KEY_FLOATING, enabled).apply()

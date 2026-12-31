@@ -5,7 +5,6 @@ import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -18,7 +17,6 @@ import android.graphics.Outline
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Process
 import android.provider.Settings
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -51,9 +49,8 @@ class MainActivity : Activity() {
     private lateinit var recentHistoryContainer: LinearLayout
     private lateinit var cardSetupPermissions: View
     private lateinit var swFloatingDrawer: Switch
-    private lateinit var btnPermOverlay: Button
-    private lateinit var btnPermUsage: Button
     private lateinit var btnPermNotif: Button
+    private lateinit var btnPermHelper: Button
     private lateinit var drawerScrim: View
     private lateinit var drawerPanel: View
 
@@ -97,9 +94,8 @@ class MainActivity : Activity() {
         recentHistoryContainer = findViewById(R.id.recentHistoryContainer)
         cardSetupPermissions = findViewById(R.id.cardSetupPermissions)
         swFloatingDrawer = findViewById(R.id.swFloatingDrawer)
-        btnPermOverlay = findViewById(R.id.btnPermOverlay)
-        btnPermUsage = findViewById(R.id.btnPermUsage)
         btnPermNotif = findViewById(R.id.btnPermNotif)
+        btnPermHelper = findViewById(R.id.btnPermHelper)
         drawerScrim = findViewById(R.id.drawerScrim)
         drawerPanel = findViewById(R.id.drawerPanel)
 
@@ -144,39 +140,20 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Stats & history cleared", Toast.LENGTH_SHORT).show()
         }
 
-        // Mandatory Notification Permission Button
         btnPermNotif.setOnClickListener { requestMandatoryNotifications(fromButton = true) }
-        btnPermOverlay.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
-        btnPermUsage.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        btnPermHelper.setOnClickListener {
+            Toast.makeText(this, "Open Installed Apps → AK → Turn ON", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
         swFloatingDrawer.setOnCheckedChangeListener { _, isChecked ->
             if (updatingSwitch) return@setOnCheckedChangeListener
-            if (isChecked) {
-                if (!hasNotificationsEnabled()) {
-                    syncDrawerSwitch(false)
-                    requestMandatoryNotifications(fromButton = true)
-                    return@setOnCheckedChangeListener
-                }
-                if (!Settings.canDrawOverlays(this)) {
-                    syncDrawerSwitch(false)
-                    btnPermOverlay.performClick()
-                    return@setOnCheckedChangeListener
-                }
-                if (!hasUsageAccess()) {
-                    syncDrawerSwitch(false)
-                    btnPermUsage.performClick()
-                    return@setOnCheckedChangeListener
-                }
-                Prefs.setFloatingEnabled(this, true)
-                FloatingBubbleService.start(this)
-            } else {
-                Prefs.setFloatingEnabled(this, false)
-                FloatingBubbleService.stop(this)
+            if (isChecked && !isAccessibilityEnabled()) {
+                syncDrawerSwitch(false)
+                btnPermHelper.performClick()
+                return@setOnCheckedChangeListener
             }
+            Prefs.setFloatingEnabled(this, isChecked)
         }
 
         findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener {
@@ -223,6 +200,15 @@ class MainActivity : Activity() {
         return channelOk && runtimeOk
     }
 
+    private fun isAccessibilityEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        return enabled.contains("$packageName/${SonuAccessibilityService::class.java.name}") ||
+            enabled.contains("$packageName/.SonuAccessibilityService")
+    }
+
     private fun requestMandatoryNotifications(fromButton: Boolean) {
         if (hasNotificationsEnabled()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -232,7 +218,6 @@ class MainActivity : Activity() {
             notifAskedOnce = true
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
         } else if (fromButton) {
-            // Open App Notification Settings directly if user previously denied
             val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                 putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
             }
@@ -242,28 +227,13 @@ class MainActivity : Activity() {
 
     private fun refreshPermissionsAndVisibility() {
         val hasNotif = hasNotificationsEnabled()
-        val hasOverlay = Settings.canDrawOverlays(this)
-        val hasUsage = hasUsageAccess()
+        val hasHelper = isAccessibilityEnabled()
 
         btnPermNotif.text = if (hasNotif) "✓ Notify" else "Notify"
-        btnPermOverlay.text = if (hasOverlay) "✓ Overlay" else "Overlay"
-        btnPermUsage.text = if (hasUsage) "✓ Usage" else "Usage"
+        btnPermHelper.text = if (hasHelper) "✓ Helper" else "Enable Helper"
 
-        val allGranted = hasNotif && hasOverlay && hasUsage
-        if (allGranted) {
-            // Auto-enable floating helper once all 3 mandatory permissions are granted
-            if (!Prefs.isFloatingEnabled(this)) {
-                Prefs.setFloatingEnabled(this, true)
-            }
-            if (Prefs.isFloatingEnabled(this)) {
-                FloatingBubbleService.start(this)
-            }
-            syncDrawerSwitch(Prefs.isFloatingEnabled(this))
-            cardSetupPermissions.visibility = View.GONE
-        } else {
-            syncDrawerSwitch(false)
-            cardSetupPermissions.visibility = View.VISIBLE
-        }
+        syncDrawerSwitch(hasHelper && Prefs.isFloatingEnabled(this))
+        cardSetupPermissions.visibility = if (hasNotif && hasHelper) View.GONE else View.VISIBLE
     }
 
     private fun syncDrawerSwitch(checked: Boolean) {
@@ -498,7 +468,6 @@ class MainActivity : Activity() {
                 .withEndAction {
                     sparkles.stop()
                     overlay.visibility = View.GONE
-                    // Prompt for mandatory notifications right after splash if not yet enabled
                     if (!hasNotificationsEnabled()) {
                         requestMandatoryNotifications(fromButton = false)
                     }
@@ -510,13 +479,6 @@ class MainActivity : Activity() {
             dismiss.run()
         }
         overlay.postDelayed(dismiss, 2200)
-    }
-
-    private fun hasUsageAccess(): Boolean {
-        val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        @Suppress("DEPRECATION")
-        val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
-        return mode == AppOpsManager.MODE_ALLOWED
     }
 
     private fun testServerConnection(baseUrl: String) {
