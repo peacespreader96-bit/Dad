@@ -34,8 +34,6 @@ class FloatingBubbleService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastKnownPkg: String = ""
 
-    private val fbPackages = setOf("com.facebook.katana", "com.facebook.lite")
-
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             refreshBubbleLabel()
@@ -46,7 +44,7 @@ class FloatingBubbleService : Service() {
         override fun run() {
             updateBubbleVisibility()
             refreshBubbleLabel()
-            handler.postDelayed(this, 1200L)
+            handler.postDelayed(this, 800L)
         }
     }
 
@@ -184,22 +182,60 @@ class FloatingBubbleService : Service() {
         }
     }
 
+    private fun shouldIgnorePackage(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return p == packageName ||
+            p == "com.android.systemui" ||
+            p == "android" ||
+            p.contains("inputmethod") ||
+            p.contains("keyboard") ||
+            p.contains("gboard")
+    }
+
+    private fun isFacebookPackage(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return p == "com.facebook.katana" ||
+            p == "com.facebook.lite" ||
+            p.startsWith("com.facebook.katana") ||
+            p.startsWith("com.facebook.lite") ||
+            p == "com.facebook.wakizashi"
+    }
+
     private fun updateBubbleVisibility() {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
-        val events = usm.queryEvents(now - 6000L, now)
-        val ev = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(ev)
-            @Suppress("DEPRECATION")
-            val isResumed = ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
-            if (isResumed && !ev.packageName.isNullOrBlank()) {
-                lastKnownPkg = ev.packageName
+
+        var detected: String? = null
+        runCatching {
+            val events = usm.queryEvents(now - 60_000L, now)
+            val ev = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                @Suppress("DEPRECATION")
+                val isForeground = ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                    ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                val pkg = ev.packageName
+                if (isForeground && !pkg.isNullOrBlank() && !shouldIgnorePackage(pkg)) {
+                    detected = pkg
+                }
             }
         }
 
-        val show = lastKnownPkg in fbPackages
+        if (detected == null && lastKnownPkg.isBlank()) {
+            runCatching {
+                val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 600_000L, now)
+                detected = stats
+                    ?.filter { !it.packageName.isNullOrBlank() && !shouldIgnorePackage(it.packageName) }
+                    ?.maxByOrNull { it.lastTimeUsed }
+                    ?.packageName
+            }
+        }
+
+        if (!detected.isNullOrBlank()) {
+            lastKnownPkg = detected!!
+        }
+
+        val show = isFacebookPackage(lastKnownPkg)
         bubbleView?.let { v ->
             val target = if (show) View.VISIBLE else View.GONE
             if (v.visibility != target) v.visibility = target
