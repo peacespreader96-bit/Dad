@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Version name (e.g. 1.0.1)'
+        description: 'Version name (e.g. 1.0.3)'
         required: false
         default: '1.0.0'
 
@@ -43,7 +43,7 @@ jobs:
             echo "keystore_path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
           else
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::KEYSTORE_BASE64 secret not set yet — building debug APK. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD secrets for signed releases."
+            echo "::notice::KEYSTORE_BASE64 secret not set yet — building debug APK."
           fi
 
       - name: Compute Version
@@ -91,4 +91,3 @@ jobs:
           body: |
             **AMJAD — A Son's Gift**
             Release `v${{ steps.ver.outputs.name }}`.
-            Open the AMJAD app to auto-update directly from this release.

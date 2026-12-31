@@ -76,6 +76,5 @@ android {
 }
 
 dependencies {
-    // Ultra-minimal: ONLY AndroidX Core KTX (for FileProvider & modern Edge-to-Edge)
     implementation("androidx.core:core-ktx:1.15.0")
 }

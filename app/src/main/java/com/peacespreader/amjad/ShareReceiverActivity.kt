@@ -13,18 +13,17 @@ class ShareReceiverActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         if (intent?.action == ACTION_FROM_BUBBLE) {
-            // Wait for brief transparent window focus so Android 10+ allows reading clipboard
             window.decorView.postDelayed({
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
                 val url = LinkExtractor.extractFacebookUrl(clipText)
                 if (url != null) {
                     DownloadService.start(this, url)
-                    Toast.makeText(this, "AMJAD: Saving Reel...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "SONU: Saving...", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(
                         this,
-                        "Copy Reel link first, or tap Share → AMJAD",
+                        "Copy link first, or tap Share → AMJAD",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -36,9 +35,9 @@ class ShareReceiverActivity : Activity() {
         val url = LinkExtractor.fromIntent(intent)
         if (url != null) {
             DownloadService.start(this, url)
-            Toast.makeText(this, "AMJAD: Saving Reel...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saving...", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "No Facebook Reel link found", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No link found", Toast.LENGTH_SHORT).show()
         }
         finish()
     }

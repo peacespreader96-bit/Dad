@@ -33,7 +33,6 @@ object LinkExtractor {
         val match = URL_REGEX.find(raw)?.value ?: return null
         var url = match.trimEnd('.', ',', ')', ']', ';', '!')
 
-        // Unwrap Facebook Lite redirect links: l.facebook.com/l.php?u=...
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
         val host = uri.host?.lowercase().orEmpty()
         if (host == "l.facebook.com" || host == "lm.facebook.com") {

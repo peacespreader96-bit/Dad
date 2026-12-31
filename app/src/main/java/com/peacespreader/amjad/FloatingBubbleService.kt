@@ -29,7 +29,6 @@ class FloatingBubbleService : Service() {
 
     private lateinit var wm: WindowManager
     private var bubbleView: TextView? = null
-    private var params: WindowManager.LayoutParams? = null
     private val handler = Handler(Looper.getMainLooper())
     private var lastKnownPkg: String = ""
 
@@ -71,17 +70,17 @@ class FloatingBubbleService : Service() {
 
     private fun setupBubble() {
         val density = resources.displayMetrics.density
-        val padH = (14 * density).toInt()
-        val padV = (9 * density).toInt()
+        val padH = (16 * density).toInt()
+        val padV = (11 * density).toInt()
 
         val pill = TextView(this).apply {
-            text = "⬇ AMJAD"
+            text = "⬇ SONU"
             setTextColor(Color.parseColor("#10131C"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             paint.isFakeBoldText = true
             setPadding(padH, padV, padH, padV)
             setBackgroundResource(R.drawable.bg_floating_bubble)
-            elevation = 10f
+            elevation = 12f
             visibility = View.GONE
         }
 
@@ -137,7 +136,6 @@ class FloatingBubbleService : Service() {
         }
 
         bubbleView = pill
-        params = lp
         wm.addView(pill, lp)
     }
 
@@ -164,7 +162,7 @@ class FloatingBubbleService : Service() {
     }
 
     private fun createChannel() {
-        val ch = NotificationChannel(CHANNEL_ID, "Facebook Floating Button", NotificationManager.IMPORTANCE_MIN)
+        val ch = NotificationChannel(CHANNEL_ID, "SONU Floating Button", NotificationManager.IMPORTANCE_MIN)
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
 
@@ -174,8 +172,8 @@ class FloatingBubbleService : Service() {
             PendingIntent.FLAG_IMMUTABLE
         )
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("AMJAD Ready for Facebook")
-            .setContentText("Floating button appears only inside Facebook & FB Lite")
+            .setContentTitle("SONU Ready")
+            .setContentText("Shows only when Facebook is open")
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentIntent(openIntent)
             .setOngoing(true)
@@ -192,7 +190,7 @@ class FloatingBubbleService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        private const val CHANNEL_ID = "amjad_floating"
+        private const val CHANNEL_ID = "sonu_floating"
         private const val NOTIF_ID = 201
 
         fun start(ctx: Context) {

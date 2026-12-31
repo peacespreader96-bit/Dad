@@ -36,7 +36,7 @@ class DownloadService : Service() {
         }
 
         createChannel()
-        val notif = buildNotification("Downloading Reel...", ongoing = true)
+        val notif = buildNotification("Saving video...", ongoing = true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_PROGRESS, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -47,12 +47,15 @@ class DownloadService : Service() {
             val result = downloadAndSave(reelUrl)
             val nm = getSystemService(NotificationManager::class.java)
             if (result.first) {
+                Prefs.incrementSaved(this)
                 nm.notify(NOTIF_RESULT, buildNotification("Saved to Gallery!", ongoing = false))
                 toast("Saved to Gallery!")
             } else {
+                Prefs.incrementFailed(this)
                 nm.notify(NOTIF_RESULT, buildNotification("Failed: ${result.second}", ongoing = false))
                 toast("Failed: ${result.second}")
             }
+            sendBroadcast(Intent(ACTION_STATS_UPDATED).setPackage(packageName))
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
         }
@@ -63,7 +66,7 @@ class DownloadService : Service() {
         val baseUrl = Prefs.getApiBaseUrl(this)
         val apiKey = Prefs.getApiKey(this)
         if (baseUrl.isBlank() || apiKey.isBlank()) {
-            return false to "Open AMJAD and set Server URL & Key first"
+            return false to "Open menu (☰) and set Server URL & Key"
         }
 
         var conn: HttpURLConnection? = null
@@ -148,7 +151,7 @@ class DownloadService : Service() {
     }
 
     private fun createChannel() {
-        val ch = NotificationChannel(CHANNEL_ID, "Reel Downloads", NotificationManager.IMPORTANCE_LOW)
+        val ch = NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
 
@@ -170,6 +173,7 @@ class DownloadService : Service() {
 
     companion object {
         const val EXTRA_URL = "reel_url"
+        const val ACTION_STATS_UPDATED = "com.peacespreader.amjad.STATS_UPDATED"
         private const val CHANNEL_ID = "amjad_downloads"
         private const val NOTIF_PROGRESS = 101
         private const val NOTIF_RESULT = 102

@@ -36,7 +36,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Invisible Share Receiver for Facebook & Facebook Lite + Floating Bubble Tap -->
         <activity
             android:name=".ShareReceiverActivity"
             android:exported="true"

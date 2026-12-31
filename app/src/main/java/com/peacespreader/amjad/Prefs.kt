@@ -7,6 +7,8 @@ object Prefs {
     private const val KEY_URL = "api_base_url"
     private const val KEY_API_KEY = "api_key"
     private const val KEY_FLOATING = "floating_enabled"
+    private const val KEY_SAVED = "saved_count"
+    private const val KEY_FAILED = "failed_count"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -32,5 +34,20 @@ object Prefs {
 
     fun setFloatingEnabled(ctx: Context, enabled: Boolean) {
         sp(ctx).edit().putBoolean(KEY_FLOATING, enabled).apply()
+    }
+
+    fun getSavedCount(ctx: Context): Int = sp(ctx).getInt(KEY_SAVED, 0)
+    fun getFailedCount(ctx: Context): Int = sp(ctx).getInt(KEY_FAILED, 0)
+
+    fun incrementSaved(ctx: Context) {
+        sp(ctx).edit().putInt(KEY_SAVED, getSavedCount(ctx) + 1).apply()
+    }
+
+    fun incrementFailed(ctx: Context) {
+        sp(ctx).edit().putInt(KEY_FAILED, getFailedCount(ctx) + 1).apply()
+    }
+
+    fun resetStats(ctx: Context) {
+        sp(ctx).edit().putInt(KEY_SAVED, 0).putInt(KEY_FAILED, 0).apply()
     }
 }

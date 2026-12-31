@@ -6,8 +6,10 @@ import android.animation.ObjectAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.AppOpsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Outline
 import android.net.Uri
@@ -35,20 +37,39 @@ class MainActivity : Activity() {
     private lateinit var etApiKey: EditText
     private lateinit var tvApiStatus: TextView
     private lateinit var tvUpdateStatus: TextView
-    private lateinit var swFloating: Switch
+    private lateinit var tvSavedCount: TextView
+    private lateinit var tvFailedCount: TextView
+    private lateinit var cardSetupPermissions: View
+    private lateinit var swFloatingMain: Switch
+    private lateinit var swFloatingDrawer: Switch
     private lateinit var btnPermOverlay: Button
     private lateinit var btnPermUsage: Button
     private lateinit var btnPermNotif: Button
+    private lateinit var drawerScrim: View
+    private lateinit var drawerPanel: View
+
+    private var updatingSwitch = false
+
+    private val statsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshStats()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
 
-        val contentColumn = findViewById<View>(R.id.contentColumn)
-        ViewCompat.setOnApplyWindowInsetsListener(contentColumn) { v, insets ->
+        val mainContent = findViewById<View>(R.id.mainContent)
+        val drawerContent = findViewById<View>(R.id.drawerContent)
+        ViewCompat.setOnApplyWindowInsetsListener(mainContent) { v, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(v.paddingLeft, sys.top + 24, v.paddingRight, sys.bottom + 32)
+            v.setPadding(v.paddingLeft, sys.top + 8, v.paddingRight, sys.bottom + 12)
+            drawerContent.setPadding(
+                drawerContent.paddingLeft, sys.top + 24,
+                drawerContent.paddingRight, sys.bottom + 24
+            )
             insets
         }
 
@@ -57,44 +78,60 @@ class MainActivity : Activity() {
         etApiKey = findViewById(R.id.etApiKey)
         tvApiStatus = findViewById(R.id.tvApiStatus)
         tvUpdateStatus = findViewById(R.id.tvUpdateStatus)
-        swFloating = findViewById(R.id.swFloating)
+        tvSavedCount = findViewById(R.id.tvSavedCount)
+        tvFailedCount = findViewById(R.id.tvFailedCount)
+        cardSetupPermissions = findViewById(R.id.cardSetupPermissions)
+        swFloatingMain = findViewById(R.id.swFloatingMain)
+        swFloatingDrawer = findViewById(R.id.swFloatingDrawer)
         btnPermOverlay = findViewById(R.id.btnPermOverlay)
         btnPermUsage = findViewById(R.id.btnPermUsage)
         btnPermNotif = findViewById(R.id.btnPermNotif)
+        drawerScrim = findViewById(R.id.drawerScrim)
+        drawerPanel = findViewById(R.id.drawerPanel)
 
         findViewById<TextView>(R.id.tvVersion).text = "AMJAD v${BuildConfig.VERSION_NAME}"
         etApiUrl.setText(Prefs.getApiBaseUrl(this))
         etApiKey.setText(Prefs.getApiKey(this))
 
-        // Quick Paste & Download
+        // Slide-out sidebar controls
+        findViewById<View>(R.id.btnOpenDrawer).setOnClickListener { openDrawer() }
+        findViewById<View>(R.id.btnCloseDrawer).setOnClickListener { closeDrawer() }
+        drawerScrim.setOnClickListener { closeDrawer() }
+
+        // Big Paste & Save button
         findViewById<Button>(R.id.btnDownloadNow).setOnClickListener {
             val url = LinkExtractor.extractFacebookUrl(etReelLink.text.toString())
             if (url == null) {
-                Toast.makeText(this, "Paste a valid Facebook Reel link", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Paste a valid link first", Toast.LENGTH_SHORT).show()
             } else {
                 DownloadService.start(this, url)
                 etReelLink.text.clear()
-                Toast.makeText(this, "Downloading Reel...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Saving...", Toast.LENGTH_SHORT).show()
             }
         }
 
-        // Save & Test API Server
+        // API Setup inside sidebar
         findViewById<Button>(R.id.btnSaveApi).setOnClickListener {
             val url = etApiUrl.text.toString().trim()
             val key = etApiKey.text.toString().trim()
             if (url.isBlank() || key.isBlank()) {
-                tvApiStatus.text = "Please fill both Server URL and API Key."
+                tvApiStatus.text = "Fill both Server URL and API Key."
                 return@setOnClickListener
             }
             Prefs.saveApi(this, url, key)
             testServerConnection(Prefs.getApiBaseUrl(this))
         }
 
-        // Permissions for Facebook-only Floating Bubble
+        // Reset stats inside sidebar
+        findViewById<Button>(R.id.btnResetStats).setOnClickListener {
+            Prefs.resetStats(this)
+            refreshStats()
+            Toast.makeText(this, "Counts reset", Toast.LENGTH_SHORT).show()
+        }
+
+        // Permission buttons
         btnPermOverlay.setOnClickListener {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            )
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
         btnPermUsage.setOnClickListener {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -105,43 +142,120 @@ class MainActivity : Activity() {
             }
         }
 
-        swFloating.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                if (!Settings.canDrawOverlays(this)) {
-                    swFloating.isChecked = false
-                    Toast.makeText(this, "Grant Overlay permission first", Toast.LENGTH_SHORT).show()
-                    btnPermOverlay.performClick()
-                    return@setOnCheckedChangeListener
-                }
-                if (!hasUsageAccess()) {
-                    swFloating.isChecked = false
-                    Toast.makeText(this, "Grant Usage Access so bubble shows only in Facebook", Toast.LENGTH_LONG).show()
-                    btnPermUsage.performClick()
-                    return@setOnCheckedChangeListener
-                }
-                Prefs.setFloatingEnabled(this, true)
-                FloatingBubbleService.start(this)
-                Toast.makeText(this, "AMJAD bubble active for Facebook & FB Lite", Toast.LENGTH_SHORT).show()
-            } else {
-                Prefs.setFloatingEnabled(this, false)
-                FloatingBubbleService.stop(this)
-            }
+        val toggleListener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
+            if (updatingSwitch) return@OnCheckedChangeListener
+            handleFloatingToggle(isChecked)
         }
+        swFloatingMain.setOnCheckedChangeListener(toggleListener)
+        swFloatingDrawer.setOnCheckedChangeListener(toggleListener)
 
         findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener {
             checkGitHubUpdate(silent = false)
         }
 
+        refreshStats()
         runSonsGiftSplash()
         checkGitHubUpdate(silent = true)
     }
 
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter(DownloadService.ACTION_STATS_UPDATED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(statsReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(statsReceiver, filter)
+        }
+    }
+
+    override fun onStop() {
+        runCatching { unregisterReceiver(statsReceiver) }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
-        refreshPermissionBadges()
-        val enabled = Prefs.isFloatingEnabled(this) && Settings.canDrawOverlays(this) && hasUsageAccess()
-        swFloating.isChecked = enabled
-        if (enabled) FloatingBubbleService.start(this)
+        refreshStats()
+        refreshPermissionsAndVisibility()
+    }
+
+    private fun handleFloatingToggle(isChecked: Boolean) {
+        if (isChecked) {
+            if (!Settings.canDrawOverlays(this)) {
+                syncSwitches(false)
+                Toast.makeText(this, "Grant Overlay permission first", Toast.LENGTH_SHORT).show()
+                btnPermOverlay.performClick()
+                return
+            }
+            if (!hasUsageAccess()) {
+                syncSwitches(false)
+                Toast.makeText(this, "Grant Usage Access first", Toast.LENGTH_SHORT).show()
+                btnPermUsage.performClick()
+                return
+            }
+            Prefs.setFloatingEnabled(this, true)
+            FloatingBubbleService.start(this)
+            Toast.makeText(this, "SONU button active for Facebook", Toast.LENGTH_SHORT).show()
+        } else {
+            Prefs.setFloatingEnabled(this, false)
+            FloatingBubbleService.stop(this)
+        }
+        refreshPermissionsAndVisibility()
+    }
+
+    private fun syncSwitches(checked: Boolean) {
+        updatingSwitch = true
+        swFloatingMain.isChecked = checked
+        swFloatingDrawer.isChecked = checked
+        updatingSwitch = false
+    }
+
+    private fun refreshStats() {
+        tvSavedCount.text = Prefs.getSavedCount(this).toString()
+        tvFailedCount.text = Prefs.getFailedCount(this).toString()
+    }
+
+    private fun refreshPermissionsAndVisibility() {
+        val hasOverlay = Settings.canDrawOverlays(this)
+        val hasUsage = hasUsageAccess()
+        val hasNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+        btnPermOverlay.text = if (hasOverlay) "✓ Overlay" else "Overlay"
+        btnPermUsage.text = if (hasUsage) "✓ Usage" else "Usage"
+        btnPermNotif.text = if (hasNotif) "✓ Alerts" else "Alerts"
+
+        val floatingActive = Prefs.isFloatingEnabled(this) && hasOverlay && hasUsage
+        syncSwitches(floatingActive)
+        if (floatingActive) FloatingBubbleService.start(this)
+
+        // Hide permissions card from main UI once all permissions are granted & SONU bubble is enabled
+        val allDone = hasOverlay && hasUsage && hasNotif && floatingActive
+        cardSetupPermissions.visibility = if (allDone) View.GONE else View.VISIBLE
+    }
+
+    private fun openDrawer() {
+        drawerScrim.visibility = View.VISIBLE
+        drawerScrim.alpha = 0f
+        drawerScrim.animate().alpha(1f).setDuration(220).start()
+
+        drawerPanel.visibility = View.VISIBLE
+        drawerPanel.post {
+            drawerPanel.translationX = -drawerPanel.width.toFloat()
+            drawerPanel.animate()
+                .translationX(0f)
+                .setDuration(240)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+    }
+
+    private fun closeDrawer() {
+        drawerScrim.animate().alpha(0f).setDuration(200)
+            .withEndAction { drawerScrim.visibility = View.GONE }.start()
+        drawerPanel.animate().translationX(-drawerPanel.width.toFloat()).setDuration(200)
+            .withEndAction { drawerPanel.visibility = View.GONE }.start()
     }
 
     private fun runSonsGiftSplash() {
@@ -175,7 +289,7 @@ class MainActivity : Activity() {
         val dismiss = Runnable {
             overlay.animate()
                 .alpha(0f)
-                .setDuration(480)
+                .setDuration(450)
                 .withEndAction {
                     sparkles.stop()
                     overlay.visibility = View.GONE
@@ -186,18 +300,7 @@ class MainActivity : Activity() {
             overlay.removeCallbacks(dismiss)
             dismiss.run()
         }
-        overlay.postDelayed(dismiss, 2300)
-    }
-
-    private fun refreshPermissionBadges() {
-        val hasOverlay = Settings.canDrawOverlays(this)
-        val hasUsage = hasUsageAccess()
-        val hasNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-
-        btnPermOverlay.text = if (hasOverlay) "✓ Overlay" else "Overlay"
-        btnPermUsage.text = if (hasUsage) "✓ Usage" else "Usage Access"
-        btnPermNotif.text = if (hasNotif) "✓ Alerts" else "Alerts"
+        overlay.postDelayed(dismiss, 2200)
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -223,25 +326,26 @@ class MainActivity : Activity() {
                 false
             }
             runOnUiThread {
-                tvApiStatus.text = if (ok) {
-                    "✓ Saved & Connected! Ready to save Reels."
-                } else {
-                    "Saved, but server did not respond on /health."
-                }
+                tvApiStatus.text = if (ok) "✓ Saved & Connected!" else "Saved, but /health did not respond."
             }
         }
     }
 
     private fun checkGitHubUpdate(silent: Boolean) {
-        if (!silent) tvUpdateStatus.text = "Checking GitHub releases..."
+        if (!silent) {
+            tvUpdateStatus.visibility = View.VISIBLE
+            tvUpdateStatus.text = "Checking for updates..."
+        }
         bgExecutor.execute {
             val release = runCatching { GitHubUpdater.checkForUpdate(BuildConfig.VERSION_NAME) }.getOrNull()
             runOnUiThread {
                 if (release != null) {
+                    tvUpdateStatus.visibility = View.VISIBLE
                     tvUpdateStatus.text = "Update v${release.versionName} available!"
                     showUpdateDialog(release)
                 } else if (!silent) {
-                    tvUpdateStatus.text = "You are on the latest version (v${BuildConfig.VERSION_NAME})."
+                    tvUpdateStatus.visibility = View.VISIBLE
+                    tvUpdateStatus.text = "Latest version installed (v${BuildConfig.VERSION_NAME})"
                 }
             }
         }
@@ -251,8 +355,9 @@ class MainActivity : Activity() {
         if (isFinishing) return
         AlertDialog.Builder(this)
             .setTitle("AMJAD Update v${release.versionName}")
-            .setMessage(release.notes.ifBlank { "A new version of AMJAD is ready to install." })
+            .setMessage(release.notes.ifBlank { "A new version of AMJAD is ready." })
             .setPositiveButton("Download & Install") { _, _ ->
+                tvUpdateStatus.visibility = View.VISIBLE
                 tvUpdateStatus.text = "Downloading update..."
                 bgExecutor.execute {
                     try {
