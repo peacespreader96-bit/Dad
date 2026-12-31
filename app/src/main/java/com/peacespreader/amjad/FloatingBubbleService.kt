@@ -7,8 +7,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -34,9 +36,16 @@ class FloatingBubbleService : Service() {
 
     private val fbPackages = setOf("com.facebook.katana", "com.facebook.lite")
 
+    private val stateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshBubbleLabel()
+        }
+    }
+
     private val pollRunnable = object : Runnable {
         override fun run() {
             updateBubbleVisibility()
+            refreshBubbleLabel()
             handler.postDelayed(this, 1200L)
         }
     }
@@ -44,6 +53,13 @@ class FloatingBubbleService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val filter = IntentFilter(DownloadService.ACTION_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(stateReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(stateReceiver, filter)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -139,6 +155,35 @@ class FloatingBubbleService : Service() {
         wm.addView(pill, lp)
     }
 
+    private fun refreshBubbleLabel() {
+        val v = bubbleView ?: return
+        val count = DownloadTracker.activeCount()
+        val recentMs = System.currentTimeMillis() - DownloadTracker.lastEventTime
+
+        when {
+            count > 0 -> {
+                v.text = "⏳ SONU ($count)"
+                v.setTextColor(Color.parseColor("#10131C"))
+                v.setBackgroundResource(R.drawable.bg_floating_bubble)
+            }
+            recentMs < 2400L && DownloadTracker.lastEventType == "saved" -> {
+                v.text = "✓ Saved"
+                v.setTextColor(Color.WHITE)
+                v.setBackgroundResource(R.drawable.bg_floating_success)
+            }
+            recentMs < 2400L && DownloadTracker.lastEventType == "failed" -> {
+                v.text = "✕ Failed"
+                v.setTextColor(Color.WHITE)
+                v.setBackgroundResource(R.drawable.bg_floating_fail)
+            }
+            else -> {
+                v.text = "⬇ SONU"
+                v.setTextColor(Color.parseColor("#10131C"))
+                v.setBackgroundResource(R.drawable.bg_floating_bubble)
+            }
+        }
+    }
+
     private fun updateBubbleVisibility() {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
@@ -181,6 +226,7 @@ class FloatingBubbleService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(stateReceiver) }
         handler.removeCallbacks(pollRunnable)
         bubbleView?.let { runCatching { wm.removeView(it) } }
         bubbleView = null

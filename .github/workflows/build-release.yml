@@ -1,4 +1,4 @@
-name: Build & Release AMJAD APK
+name: Build & Release AK APK
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Version name (e.g. 1.0.3)'
+        description: 'Version name (e.g. 1.0.4)'
         required: false
         default: '1.0.0'
 
@@ -68,26 +68,26 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease -PversionName=${{ steps.ver.outputs.name }} -PversionCode=${{ steps.ver.outputs.code }} --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk "AMJAD-v${{ steps.ver.outputs.name }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "AK-v${{ steps.ver.outputs.name }}.apk"
 
       - name: Build Debug APK (fallback when keystore not added yet)
         if: steps.keystore.outputs.has_keystore != 'true'
         run: |
           gradle assembleDebug -PversionName=${{ steps.ver.outputs.name }} -PversionCode=${{ steps.ver.outputs.code }} --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk "AMJAD-v${{ steps.ver.outputs.name }}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "AK-v${{ steps.ver.outputs.name }}-debug.apk"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AMJAD-v${{ steps.ver.outputs.name }}
-          path: AMJAD-v*.apk
+          name: AK-v${{ steps.ver.outputs.name }}
+          path: AK-v*.apk
 
       - name: Publish GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: AMJAD-v*.apk
-          name: AMJAD v${{ steps.ver.outputs.name }}
+          files: AK-v*.apk
+          name: AK (AMJAD KHAN) v${{ steps.ver.outputs.name }}
           body: |
-            **AMJAD — A Son's Gift**
+            **AMJAD KHAN — A Son's Gift**
             Release `v${{ steps.ver.outputs.name }}`.

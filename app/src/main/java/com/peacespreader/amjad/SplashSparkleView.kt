@@ -38,7 +38,7 @@ class SplashSparkleView @JvmOverloads constructor(
         if (w > 0 && h > 0) {
             glowPaint.shader = RadialGradient(
                 w * 0.5f, h * 0.42f, w * 0.65f,
-                intArrayOf(Color.parseColor("#44F5D576"), Color.parseColor("#00090B12")),
+                intArrayOf(Color.parseColor("#44F8DE86"), Color.parseColor("#00070912")),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
@@ -54,7 +54,7 @@ class SplashSparkleView @JvmOverloads constructor(
             s.y -= s.speed
             if (s.y < -0.05f) s.y = 1.05f
             val alpha = (90 + 150 * ((sin(tick + s.phase) + 1f) * 0.5f)).toInt().coerceIn(20, 240)
-            particlePaint.color = Color.argb(alpha, 245, 213, 118)
+            particlePaint.color = Color.argb(alpha, 248, 222, 134)
             canvas.drawCircle(s.x * width, s.y * height, s.r, particlePaint)
         }
         if (running) postInvalidateOnAnimation()

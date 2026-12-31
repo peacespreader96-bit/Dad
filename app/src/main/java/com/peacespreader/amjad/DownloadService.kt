@@ -22,52 +22,105 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class DownloadService : Service() {
 
-    private val executor = Executors.newSingleThreadExecutor()
+    // 2 concurrent workers so multiple taps download smoothly without overloading server
+    private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val batchSaved = AtomicInteger(0)
+    private val batchFailed = AtomicInteger(0)
+    private var foregroundStarted = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val reelUrl = intent?.getStringExtra(EXTRA_URL)
         if (reelUrl.isNullOrBlank()) {
-            stopSelf(startId)
+            if (DownloadTracker.activeCount() == 0) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        if (DownloadTracker.isUrlActive(reelUrl)) {
+            toast("Already downloading this video!")
             return START_NOT_STICKY
         }
 
         createChannel()
-        val notif = buildNotification("Saving video...", ongoing = true)
+        val task = DownloadTracker.enqueue(reelUrl)
+        ensureForeground()
+        updateProgressNotification()
+        notifyStateChanged()
+
+        executor.execute {
+            val (ok, info) = downloadAndSave(task)
+            if (ok) {
+                Prefs.incrementSaved(this)
+                Prefs.markDownloaded(this, reelUrl)
+                batchSaved.incrementAndGet()
+                Prefs.addHistory(this, HistoryItem(reelUrl, info, true, "Saved to Gallery", System.currentTimeMillis()))
+                toast("Saved to Gallery!")
+            } else {
+                Prefs.incrementFailed(this)
+                batchFailed.incrementAndGet()
+                Prefs.addHistory(this, HistoryItem(reelUrl, task.label, false, info, System.currentTimeMillis()))
+                toast("Failed: $info")
+            }
+
+            DownloadTracker.finish(task.id, ok)
+            notifyStateChanged()
+
+            if (DownloadTracker.activeCount() == 0) {
+                val saved = batchSaved.getAndSet(0)
+                val failed = batchFailed.getAndSet(0)
+                val summary = when {
+                    failed == 0 && saved == 1 -> "✓ Saved to Gallery!"
+                    failed == 0 -> "✓ $saved videos saved to Gallery!"
+                    saved == 0 -> "✕ $failed download(s) failed"
+                    else -> "✓ $saved saved • ✕ $failed failed"
+                }
+                val nm = getSystemService(NotificationManager::class.java)
+                nm.notify(NOTIF_RESULT, buildResultNotification(summary))
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                foregroundStarted = false
+                stopSelf()
+            } else {
+                updateProgressNotification()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun ensureForeground() {
+        if (foregroundStarted) return
+        val notif = buildProgressNotification("Preparing download...", -1)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_PROGRESS, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIF_PROGRESS, notif)
         }
-
-        executor.execute {
-            val result = downloadAndSave(reelUrl)
-            val nm = getSystemService(NotificationManager::class.java)
-            if (result.first) {
-                Prefs.incrementSaved(this)
-                nm.notify(NOTIF_RESULT, buildNotification("Saved to Gallery!", ongoing = false))
-                toast("Saved to Gallery!")
-            } else {
-                Prefs.incrementFailed(this)
-                nm.notify(NOTIF_RESULT, buildNotification("Failed: ${result.second}", ongoing = false))
-                toast("Failed: ${result.second}")
-            }
-            sendBroadcast(Intent(ACTION_STATS_UPDATED).setPackage(packageName))
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
-        }
-        return START_NOT_STICKY
+        foregroundStarted = true
     }
 
-    private fun downloadAndSave(reelUrl: String): Pair<Boolean, String> {
+    private fun updateProgressNotification() {
+        val active = DownloadTracker.activeList()
+        if (active.isEmpty()) return
+        val first = active.first()
+        val count = active.size
+        val title = if (count == 1) first.status else "Saving $count videos • ${first.status}"
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(NOTIF_PROGRESS, buildProgressNotification(title, first.progress))
+    }
+
+    private fun downloadAndSave(task: ActiveDownload): Pair<Boolean, String> {
         val baseUrl = Prefs.getApiBaseUrl(this)
         val apiKey = Prefs.getApiKey(this)
         if (baseUrl.isBlank() || apiKey.isBlank()) {
             return false to "Open menu (☰) and set Server URL & Key"
         }
+
+        DownloadTracker.update(task.id, "Preparing video on server...", -1)
+        updateProgressNotification()
+        notifyStateChanged()
 
         var conn: HttpURLConnection? = null
         return try {
@@ -81,7 +134,7 @@ class DownloadService : Service() {
                 setRequestProperty("Accept", "video/mp4, application/octet-stream")
             }
 
-            val payload = JSONObject().put("url", reelUrl).toString()
+            val payload = JSONObject().put("url", task.url).toString()
             conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
 
             val code = conn.responseCode
@@ -92,12 +145,17 @@ class DownloadService : Service() {
             }
 
             val fileName = parseFilename(conn.getHeaderField("Content-Disposition"))
-                ?: "AMJAD_${System.currentTimeMillis()}.mp4"
+                ?: "AK_${System.currentTimeMillis()}.mp4"
+            val totalBytes = conn.contentLengthLong
+
+            DownloadTracker.update(task.id, "Downloading...", if (totalBytes > 0) 0 else -1)
+            updateProgressNotification()
+            notifyStateChanged()
 
             val saved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveViaMediaStore(fileName, conn)
+                saveViaMediaStore(task, fileName, conn, totalBytes)
             } else {
-                saveLegacy(fileName, conn)
+                saveLegacy(task, fileName, conn, totalBytes)
             }
 
             if (saved) true to fileName else false to "Could not save file"
@@ -108,7 +166,12 @@ class DownloadService : Service() {
         }
     }
 
-    private fun saveViaMediaStore(fileName: String, conn: HttpURLConnection): Boolean {
+    private fun saveViaMediaStore(
+        task: ActiveDownload,
+        fileName: String,
+        conn: HttpURLConnection,
+        totalBytes: Long
+    ): Boolean {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -119,7 +182,7 @@ class DownloadService : Service() {
         val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
         return try {
             resolver.openOutputStream(uri)?.use { out ->
-                conn.inputStream.use { input -> input.copyTo(out, 16_384) }
+                streamWithProgress(task, conn, out, totalBytes)
             } ?: return false
             values.clear()
             values.put(MediaStore.Video.Media.IS_PENDING, 0)
@@ -132,15 +195,56 @@ class DownloadService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun saveLegacy(fileName: String, conn: HttpURLConnection): Boolean {
+    private fun saveLegacy(
+        task: ActiveDownload,
+        fileName: String,
+        conn: HttpURLConnection,
+        totalBytes: Long
+    ): Boolean {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "AMJAD")
         dir.mkdirs()
         val outFile = File(dir, fileName)
         FileOutputStream(outFile).use { out ->
-            conn.inputStream.use { input -> input.copyTo(out, 16_384) }
+            streamWithProgress(task, conn, out, totalBytes)
         }
         MediaScannerConnection.scanFile(this, arrayOf(outFile.absolutePath), arrayOf("video/mp4"), null)
         return true
+    }
+
+    private fun streamWithProgress(
+        task: ActiveDownload,
+        conn: HttpURLConnection,
+        out: java.io.OutputStream,
+        totalBytes: Long
+    ) {
+        val buf = ByteArray(16_384)
+        var copied = 0L
+        var lastPct = -1
+        var lastBroadcast = 0L
+        conn.inputStream.use { input ->
+            while (true) {
+                val read = input.read(buf)
+                if (read == -1) break
+                out.write(buf, 0, read)
+                copied += read
+                val now = System.currentTimeMillis()
+                if (totalBytes > 0) {
+                    val pct = ((copied * 100) / totalBytes).toInt().coerceIn(0, 100)
+                    if (pct != lastPct && (now - lastBroadcast > 250 || pct == 100)) {
+                        lastPct = pct
+                        lastBroadcast = now
+                        DownloadTracker.update(task.id, "Downloading $pct%", pct)
+                        updateProgressNotification()
+                        notifyStateChanged()
+                    }
+                } else if (now - lastBroadcast > 400) {
+                    lastBroadcast = now
+                    val kb = copied / 1024
+                    DownloadTracker.update(task.id, "Downloading (${kb} KB)...", -1)
+                    notifyStateChanged()
+                }
+            }
+        }
     }
 
     private fun parseFilename(disposition: String?): String? {
@@ -155,14 +259,31 @@ class DownloadService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
 
-    private fun buildNotification(text: String, ongoing: Boolean): Notification {
+    private fun buildProgressNotification(text: String, progress: Int): Notification {
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle("AMJAD KHAN")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setOngoing(true)
+        if (progress in 0..100) {
+            builder.setProgress(100, progress, false)
+        } else {
+            builder.setProgress(0, 0, true)
+        }
+        return builder.build()
+    }
+
+    private fun buildResultNotification(text: String): Notification {
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("AMJAD")
+            .setContentTitle("AMJAD KHAN")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setOngoing(ongoing)
-            .setAutoCancel(!ongoing)
+            .setAutoCancel(true)
             .build()
+    }
+
+    private fun notifyStateChanged() {
+        sendBroadcast(Intent(ACTION_STATE_CHANGED).setPackage(packageName))
     }
 
     private fun toast(msg: String) {
@@ -173,7 +294,7 @@ class DownloadService : Service() {
 
     companion object {
         const val EXTRA_URL = "reel_url"
-        const val ACTION_STATS_UPDATED = "com.peacespreader.amjad.STATS_UPDATED"
+        const val ACTION_STATE_CHANGED = "com.peacespreader.amjad.STATE_CHANGED"
         private const val CHANNEL_ID = "amjad_downloads"
         private const val NOTIF_PROGRESS = 101
         private const val NOTIF_RESULT = 102

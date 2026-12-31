@@ -20,9 +20,9 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="AMJAD"
+        android:label="AK"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AMJAD"
+        android:theme="@style/Theme.AK"
         android:usesCleartextTraffic="true">
 
         <activity
@@ -41,7 +41,7 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
-            android:theme="@style/Theme.AMJAD.Transparent">
+            android:theme="@style/Theme.AK.Transparent">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

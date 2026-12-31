@@ -25,7 +25,7 @@ object GitHubUpdater {
             connectTimeout = 10_000
             readTimeout = 15_000
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "AMJAD-Android-Updater")
+            setRequestProperty("User-Agent", "AK-Android-Updater")
         }
         return try {
             if (conn.responseCode != 200) return null
@@ -52,13 +52,13 @@ object GitHubUpdater {
 
     fun downloadAndInstall(ctx: Context, apkUrl: String, onProgress: (Int) -> Unit) {
         val updateDir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        val apkFile = File(updateDir, "AMJAD-update.apk")
+        val apkFile = File(updateDir, "AK-update.apk")
 
         val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 15_000
             readTimeout = 60_000
-            setRequestProperty("User-Agent", "AMJAD-Android-Updater")
+            setRequestProperty("User-Agent", "AK-Android-Updater")
         }
         try {
             val total = conn.contentLengthLong.coerceAtLeast(1L)

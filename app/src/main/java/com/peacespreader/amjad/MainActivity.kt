@@ -11,12 +11,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Outline
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
+import android.text.format.DateUtils
+import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
@@ -39,6 +43,11 @@ class MainActivity : Activity() {
     private lateinit var tvUpdateStatus: TextView
     private lateinit var tvSavedCount: TextView
     private lateinit var tvFailedCount: TextView
+    private lateinit var cardActiveDownloads: View
+    private lateinit var tvActiveHeader: TextView
+    private lateinit var activeDownloadsContainer: LinearLayout
+    private lateinit var cardRecentHistory: View
+    private lateinit var recentHistoryContainer: LinearLayout
     private lateinit var cardSetupPermissions: View
     private lateinit var swFloatingMain: Switch
     private lateinit var swFloatingDrawer: Switch
@@ -50,9 +59,9 @@ class MainActivity : Activity() {
 
     private var updatingSwitch = false
 
-    private val statsReceiver = object : BroadcastReceiver() {
+    private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            refreshStats()
+            refreshAllLiveViews()
         }
     }
 
@@ -65,7 +74,7 @@ class MainActivity : Activity() {
         val drawerContent = findViewById<View>(R.id.drawerContent)
         ViewCompat.setOnApplyWindowInsetsListener(mainContent) { v, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(v.paddingLeft, sys.top + 8, v.paddingRight, sys.bottom + 12)
+            v.setPadding(v.paddingLeft, sys.top + 8, v.paddingRight, sys.bottom + 8)
             drawerContent.setPadding(
                 drawerContent.paddingLeft, sys.top + 24,
                 drawerContent.paddingRight, sys.bottom + 24
@@ -80,6 +89,11 @@ class MainActivity : Activity() {
         tvUpdateStatus = findViewById(R.id.tvUpdateStatus)
         tvSavedCount = findViewById(R.id.tvSavedCount)
         tvFailedCount = findViewById(R.id.tvFailedCount)
+        cardActiveDownloads = findViewById(R.id.cardActiveDownloads)
+        tvActiveHeader = findViewById(R.id.tvActiveHeader)
+        activeDownloadsContainer = findViewById(R.id.activeDownloadsContainer)
+        cardRecentHistory = findViewById(R.id.cardRecentHistory)
+        recentHistoryContainer = findViewById(R.id.recentHistoryContainer)
         cardSetupPermissions = findViewById(R.id.cardSetupPermissions)
         swFloatingMain = findViewById(R.id.swFloatingMain)
         swFloatingDrawer = findViewById(R.id.swFloatingDrawer)
@@ -89,25 +103,31 @@ class MainActivity : Activity() {
         drawerScrim = findViewById(R.id.drawerScrim)
         drawerPanel = findViewById(R.id.drawerPanel)
 
-        findViewById<TextView>(R.id.tvVersion).text = "AMJAD v${BuildConfig.VERSION_NAME}"
+        findViewById<TextView>(R.id.tvVersion).text = "AK v${BuildConfig.VERSION_NAME}"
         etApiUrl.setText(Prefs.getApiBaseUrl(this))
         etApiKey.setText(Prefs.getApiKey(this))
 
-        // Slide-out sidebar controls
+        // Slide-out sidebar
         findViewById<View>(R.id.btnOpenDrawer).setOnClickListener { openDrawer() }
         findViewById<View>(R.id.btnCloseDrawer).setOnClickListener { closeDrawer() }
         drawerScrim.setOnClickListener { closeDrawer() }
 
-        // Big Paste & Save button
+        // Developer Instagram footer tap
+        findViewById<View>(R.id.devFooter).setOnClickListener {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://instagram.com/ans_afroz_khan")))
+            }
+        }
+
+        // Big Paste & Save button (with duplicate check)
         findViewById<Button>(R.id.btnDownloadNow).setOnClickListener {
             val url = LinkExtractor.extractFacebookUrl(etReelLink.text.toString())
             if (url == null) {
                 Toast.makeText(this, "Paste a valid link first", Toast.LENGTH_SHORT).show()
-            } else {
-                DownloadService.start(this, url)
-                etReelLink.text.clear()
-                Toast.makeText(this, "Saving...", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
+            startWithDuplicateCheck(url)
+            etReelLink.text.clear()
         }
 
         // API Setup inside sidebar
@@ -122,14 +142,14 @@ class MainActivity : Activity() {
             testServerConnection(Prefs.getApiBaseUrl(this))
         }
 
-        // Reset stats inside sidebar
+        // Reset stats & history
         findViewById<Button>(R.id.btnResetStats).setOnClickListener {
-            Prefs.resetStats(this)
-            refreshStats()
-            Toast.makeText(this, "Counts reset", Toast.LENGTH_SHORT).show()
+            Prefs.resetAllStats(this)
+            refreshAllLiveViews()
+            Toast.makeText(this, "Stats & history cleared", Toast.LENGTH_SHORT).show()
         }
 
-        // Permission buttons
+        // Permissions
         btnPermOverlay.setOnClickListener {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
@@ -153,31 +173,199 @@ class MainActivity : Activity() {
             checkGitHubUpdate(silent = false)
         }
 
-        refreshStats()
+        refreshAllLiveViews()
         runSonsGiftSplash()
         checkGitHubUpdate(silent = true)
     }
 
     override fun onStart() {
         super.onStart()
-        val filter = IntentFilter(DownloadService.ACTION_STATS_UPDATED)
+        val filter = IntentFilter(DownloadService.ACTION_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(statsReceiver, filter, RECEIVER_NOT_EXPORTED)
+            registerReceiver(stateReceiver, filter, RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
-            registerReceiver(statsReceiver, filter)
+            registerReceiver(stateReceiver, filter)
         }
     }
 
     override fun onStop() {
-        runCatching { unregisterReceiver(statsReceiver) }
+        runCatching { unregisterReceiver(stateReceiver) }
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        refreshStats()
+        refreshAllLiveViews()
         refreshPermissionsAndVisibility()
+    }
+
+    private fun startWithDuplicateCheck(url: String) {
+        if (DownloadTracker.isUrlActive(url)) {
+            Toast.makeText(this, "Already downloading this video!", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (Prefs.isAlreadyDownloaded(this, url)) {
+            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Already Saved")
+                .setMessage("This video is already in your Gallery. Download it again?")
+                .setPositiveButton("Download Again") { _, _ ->
+                    DownloadService.start(this, url)
+                    Toast.makeText(this, "Saving...", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        } else {
+            DownloadService.start(this, url)
+            Toast.makeText(this, "Saving...", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun refreshAllLiveViews() {
+        tvSavedCount.text = Prefs.getSavedCount(this).toString()
+        tvFailedCount.text = Prefs.getFailedCount(this).toString()
+        renderActiveDownloads()
+        renderRecentHistory()
+    }
+
+    private fun renderActiveDownloads() {
+        val list = DownloadTracker.activeList()
+        if (list.isEmpty()) {
+            cardActiveDownloads.visibility = View.GONE
+            return
+        }
+        cardActiveDownloads.visibility = View.VISIBLE
+        tvActiveHeader.text = "⏳ Downloading Now (${list.size})"
+        activeDownloadsContainer.removeAllViews()
+
+        val dp = resources.displayMetrics.density
+        for (task in list) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_history_row)
+                setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (8 * dp).toInt() }
+            }
+
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val tvTitle = TextView(this).apply {
+                text = task.label
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val tvStat = TextView(this).apply {
+                text = task.status
+                setTextColor(Color.parseColor("#F8DE86"))
+                textSize = 12f
+            }
+            topRow.addView(tvTitle)
+            topRow.addView(tvStat)
+
+            val pb = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (10 * dp).toInt()
+                ).apply { topMargin = (8 * dp).toInt() }
+                progressTintList = ColorStateList.valueOf(Color.parseColor("#F8DE86"))
+                indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#F8DE86"))
+                if (task.progress in 0..100) {
+                    isIndeterminate = false
+                    max = 100
+                    progress = task.progress
+                } else {
+                    isIndeterminate = true
+                }
+            }
+
+            row.addView(topRow)
+            row.addView(pb)
+            activeDownloadsContainer.addView(row)
+        }
+    }
+
+    private fun renderRecentHistory() {
+        val history = Prefs.getHistory(this)
+        if (history.isEmpty()) {
+            cardRecentHistory.visibility = View.GONE
+            return
+        }
+        cardRecentHistory.visibility = View.VISIBLE
+        recentHistoryContainer.removeAllViews()
+
+        val dp = resources.displayMetrics.density
+        for (item in history.take(5)) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_history_row)
+                setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (8 * dp).toInt() }
+            }
+
+            val icon = TextView(this).apply {
+                text = if (item.success) "✓" else "✕"
+                setTextColor(if (item.success) Color.parseColor("#4ADE80") else Color.parseColor("#F87171"))
+                textSize = 18f
+                paint.isFakeBoldText = true
+                setPadding(0, 0, (12 * dp).toInt(), 0)
+            }
+
+            val infoCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val relTime = if (item.timestamp > 0) {
+                DateUtils.getRelativeTimeSpanString(item.timestamp, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+            } else ""
+
+            infoCol.addView(TextView(this).apply {
+                text = item.title
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                maxLines = 1
+            })
+            infoCol.addView(TextView(this).apply {
+                text = if (relTime.isNotBlank()) "${item.detail} • $relTime" else item.detail
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 11f
+                maxLines = 1
+            })
+
+            row.addView(icon)
+            row.addView(infoCol)
+
+            if (!item.success && item.url.isNotBlank()) {
+                val retryBtn = Button(this).apply {
+                    text = "Retry"
+                    isAllCaps = false
+                    setTextColor(Color.parseColor("#F8DE86"))
+                    textSize = 11f
+                    setBackgroundResource(R.drawable.bg_pill_outline)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        (34 * dp).toInt()
+                    ).apply { leftMargin = (8 * dp).toInt() }
+                    setPadding((12 * dp).toInt(), 0, (12 * dp).toInt(), 0)
+                    setOnClickListener {
+                        DownloadService.start(this@MainActivity, item.url)
+                        Toast.makeText(this@MainActivity, "Retrying...", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                row.addView(retryBtn)
+            }
+
+            recentHistoryContainer.addView(row)
+        }
     }
 
     private fun handleFloatingToggle(isChecked: Boolean) {
@@ -211,11 +399,6 @@ class MainActivity : Activity() {
         updatingSwitch = false
     }
 
-    private fun refreshStats() {
-        tvSavedCount.text = Prefs.getSavedCount(this).toString()
-        tvFailedCount.text = Prefs.getFailedCount(this).toString()
-    }
-
     private fun refreshPermissionsAndVisibility() {
         val hasOverlay = Settings.canDrawOverlays(this)
         val hasUsage = hasUsageAccess()
@@ -230,7 +413,6 @@ class MainActivity : Activity() {
         syncSwitches(floatingActive)
         if (floatingActive) FloatingBubbleService.start(this)
 
-        // Hide permissions card from main UI once all permissions are granted & SONU bubble is enabled
         val allDone = hasOverlay && hasUsage && hasNotif && floatingActive
         cardSetupPermissions.visibility = if (allDone) View.GONE else View.VISIBLE
     }
@@ -354,8 +536,8 @@ class MainActivity : Activity() {
     private fun showUpdateDialog(release: ReleaseInfo) {
         if (isFinishing) return
         AlertDialog.Builder(this)
-            .setTitle("AMJAD Update v${release.versionName}")
-            .setMessage(release.notes.ifBlank { "A new version of AMJAD is ready." })
+            .setTitle("AK Update v${release.versionName}")
+            .setMessage(release.notes.ifBlank { "A new version of AK is ready." })
             .setPositiveButton("Download & Install") { _, _ ->
                 tvUpdateStatus.visibility = View.VISIBLE
                 tvUpdateStatus.text = "Downloading update..."
