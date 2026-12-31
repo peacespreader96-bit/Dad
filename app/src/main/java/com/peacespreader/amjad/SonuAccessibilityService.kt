@@ -51,30 +51,32 @@ class SonuAccessibilityService : AccessibilityService() {
     private fun setupBubble() {
         if (bubbleView != null) return
         val density = resources.displayMetrics.density
-        val padH = (16 * density).toInt()
-        val padV = (11 * density).toInt()
+        val size = (44 * density).toInt()
 
-        val pill = TextView(this).apply {
-            text = "⬇ SONU"
+        val circle = TextView(this).apply {
+            text = "⬇\nSONU"
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setLineSpacing(0f, 0.85f)
             setTextColor(Color.parseColor("#10131C"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
             paint.isFakeBoldText = true
-            setPadding(padH, padV, padH, padV)
+            setPadding(0, 0, 0, 0)
             setBackgroundResource(R.drawable.bg_floating_bubble)
-            elevation = 12f
+            elevation = 10f
             visibility = View.GONE
         }
 
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            size,
+            size,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = (16 * density).toInt()
-            y = (280 * density).toInt()
+            x = (12 * density).toInt()
+            y = (260 * density).toInt()
         }
 
         var initialX = 0
@@ -83,7 +85,7 @@ class SonuAccessibilityService : AccessibilityService() {
         var touchY = 0f
         var moved = false
 
-        pill.setOnTouchListener { _, event ->
+        circle.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = lp.x
@@ -99,7 +101,7 @@ class SonuAccessibilityService : AccessibilityService() {
                     if (abs(dx) > 10 || abs(dy) > 10) moved = true
                     lp.x = initialX + dx
                     lp.y = initialY + dy
-                    runCatching { wm.updateViewLayout(pill, lp) }
+                    runCatching { wm.updateViewLayout(circle, lp) }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -116,8 +118,8 @@ class SonuAccessibilityService : AccessibilityService() {
             }
         }
 
-        bubbleView = pill
-        runCatching { wm.addView(pill, lp) }
+        bubbleView = circle
+        runCatching { wm.addView(circle, lp) }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -145,22 +147,26 @@ class SonuAccessibilityService : AccessibilityService() {
 
         when {
             count > 0 -> {
-                v.text = "⏳ SONU ($count)"
+                v.text = "⏳\n$count"
+                v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 v.setTextColor(Color.parseColor("#10131C"))
                 v.setBackgroundResource(R.drawable.bg_floating_bubble)
             }
             recentMs < 2400L && DownloadTracker.lastEventType == "saved" -> {
-                v.text = "✓ Saved"
+                v.text = "✓"
+                v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 v.setTextColor(Color.WHITE)
                 v.setBackgroundResource(R.drawable.bg_floating_success)
             }
             recentMs < 2400L && DownloadTracker.lastEventType == "failed" -> {
-                v.text = "✕ Failed"
+                v.text = "✕"
+                v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 v.setTextColor(Color.WHITE)
                 v.setBackgroundResource(R.drawable.bg_floating_fail)
             }
             else -> {
-                v.text = "⬇ SONU"
+                v.text = "⬇\nSONU"
+                v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                 v.setTextColor(Color.parseColor("#10131C"))
                 v.setBackgroundResource(R.drawable.bg_floating_bubble)
             }
