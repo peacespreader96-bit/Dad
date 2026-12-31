@@ -6,6 +6,7 @@ import android.animation.ObjectAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.AppOpsManager
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -49,7 +50,6 @@ class MainActivity : Activity() {
     private lateinit var cardRecentHistory: View
     private lateinit var recentHistoryContainer: LinearLayout
     private lateinit var cardSetupPermissions: View
-    private lateinit var swFloatingMain: Switch
     private lateinit var swFloatingDrawer: Switch
     private lateinit var btnPermOverlay: Button
     private lateinit var btnPermUsage: Button
@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     private lateinit var drawerPanel: View
 
     private var updatingSwitch = false
+    private var notifAskedOnce = false
 
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -95,7 +96,6 @@ class MainActivity : Activity() {
         cardRecentHistory = findViewById(R.id.cardRecentHistory)
         recentHistoryContainer = findViewById(R.id.recentHistoryContainer)
         cardSetupPermissions = findViewById(R.id.cardSetupPermissions)
-        swFloatingMain = findViewById(R.id.swFloatingMain)
         swFloatingDrawer = findViewById(R.id.swFloatingDrawer)
         btnPermOverlay = findViewById(R.id.btnPermOverlay)
         btnPermUsage = findViewById(R.id.btnPermUsage)
@@ -107,19 +107,16 @@ class MainActivity : Activity() {
         etApiUrl.setText(Prefs.getApiBaseUrl(this))
         etApiKey.setText(Prefs.getApiKey(this))
 
-        // Slide-out sidebar
         findViewById<View>(R.id.btnOpenDrawer).setOnClickListener { openDrawer() }
         findViewById<View>(R.id.btnCloseDrawer).setOnClickListener { closeDrawer() }
         drawerScrim.setOnClickListener { closeDrawer() }
 
-        // Developer Instagram footer tap
         findViewById<View>(R.id.devFooter).setOnClickListener {
             runCatching {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://instagram.com/ans_afroz_khan")))
             }
         }
 
-        // Big Paste & Save button (with duplicate check)
         findViewById<Button>(R.id.btnDownloadNow).setOnClickListener {
             val url = LinkExtractor.extractFacebookUrl(etReelLink.text.toString())
             if (url == null) {
@@ -130,7 +127,6 @@ class MainActivity : Activity() {
             etReelLink.text.clear()
         }
 
-        // API Setup inside sidebar
         findViewById<Button>(R.id.btnSaveApi).setOnClickListener {
             val url = etApiUrl.text.toString().trim()
             val key = etApiKey.text.toString().trim()
@@ -142,32 +138,46 @@ class MainActivity : Activity() {
             testServerConnection(Prefs.getApiBaseUrl(this))
         }
 
-        // Reset stats & history
         findViewById<Button>(R.id.btnResetStats).setOnClickListener {
             Prefs.resetAllStats(this)
             refreshAllLiveViews()
             Toast.makeText(this, "Stats & history cleared", Toast.LENGTH_SHORT).show()
         }
 
-        // Permissions
+        // Mandatory Notification Permission Button
+        btnPermNotif.setOnClickListener { requestMandatoryNotifications(fromButton = true) }
         btnPermOverlay.setOnClickListener {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
         btnPermUsage.setOnClickListener {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }
-        btnPermNotif.setOnClickListener {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
+
+        swFloatingDrawer.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingSwitch) return@setOnCheckedChangeListener
+            if (isChecked) {
+                if (!hasNotificationsEnabled()) {
+                    syncDrawerSwitch(false)
+                    requestMandatoryNotifications(fromButton = true)
+                    return@setOnCheckedChangeListener
+                }
+                if (!Settings.canDrawOverlays(this)) {
+                    syncDrawerSwitch(false)
+                    btnPermOverlay.performClick()
+                    return@setOnCheckedChangeListener
+                }
+                if (!hasUsageAccess()) {
+                    syncDrawerSwitch(false)
+                    btnPermUsage.performClick()
+                    return@setOnCheckedChangeListener
+                }
+                Prefs.setFloatingEnabled(this, true)
+                FloatingBubbleService.start(this)
+            } else {
+                Prefs.setFloatingEnabled(this, false)
+                FloatingBubbleService.stop(this)
             }
         }
-
-        val toggleListener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
-            if (updatingSwitch) return@OnCheckedChangeListener
-            handleFloatingToggle(isChecked)
-        }
-        swFloatingMain.setOnCheckedChangeListener(toggleListener)
-        swFloatingDrawer.setOnCheckedChangeListener(toggleListener)
 
         findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener {
             checkGitHubUpdate(silent = false)
@@ -198,6 +208,68 @@ class MainActivity : Activity() {
         super.onResume()
         refreshAllLiveViews()
         refreshPermissionsAndVisibility()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refreshPermissionsAndVisibility()
+    }
+
+    private fun hasNotificationsEnabled(): Boolean {
+        val nm = getSystemService(NotificationManager::class.java)
+        val channelOk = nm.areNotificationsEnabled()
+        val runtimeOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        return channelOk && runtimeOk
+    }
+
+    private fun requestMandatoryNotifications(fromButton: Boolean) {
+        if (hasNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            (!notifAskedOnce || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+        ) {
+            notifAskedOnce = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
+        } else if (fromButton) {
+            // Open App Notification Settings directly if user previously denied
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+            startActivity(intent)
+        }
+    }
+
+    private fun refreshPermissionsAndVisibility() {
+        val hasNotif = hasNotificationsEnabled()
+        val hasOverlay = Settings.canDrawOverlays(this)
+        val hasUsage = hasUsageAccess()
+
+        btnPermNotif.text = if (hasNotif) "✓ Notify" else "Notify"
+        btnPermOverlay.text = if (hasOverlay) "✓ Overlay" else "Overlay"
+        btnPermUsage.text = if (hasUsage) "✓ Usage" else "Usage"
+
+        val allGranted = hasNotif && hasOverlay && hasUsage
+        if (allGranted) {
+            // Auto-enable floating helper once all 3 mandatory permissions are granted
+            if (!Prefs.isFloatingEnabled(this)) {
+                Prefs.setFloatingEnabled(this, true)
+            }
+            if (Prefs.isFloatingEnabled(this)) {
+                FloatingBubbleService.start(this)
+            }
+            syncDrawerSwitch(Prefs.isFloatingEnabled(this))
+            cardSetupPermissions.visibility = View.GONE
+        } else {
+            syncDrawerSwitch(false)
+            cardSetupPermissions.visibility = View.VISIBLE
+        }
+    }
+
+    private fun syncDrawerSwitch(checked: Boolean) {
+        updatingSwitch = true
+        swFloatingDrawer.isChecked = checked
+        updatingSwitch = false
     }
 
     private fun startWithDuplicateCheck(url: String) {
@@ -368,55 +440,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun handleFloatingToggle(isChecked: Boolean) {
-        if (isChecked) {
-            if (!Settings.canDrawOverlays(this)) {
-                syncSwitches(false)
-                Toast.makeText(this, "Grant Overlay permission first", Toast.LENGTH_SHORT).show()
-                btnPermOverlay.performClick()
-                return
-            }
-            if (!hasUsageAccess()) {
-                syncSwitches(false)
-                Toast.makeText(this, "Grant Usage Access first", Toast.LENGTH_SHORT).show()
-                btnPermUsage.performClick()
-                return
-            }
-            Prefs.setFloatingEnabled(this, true)
-            FloatingBubbleService.start(this)
-            Toast.makeText(this, "SONU button active for Facebook", Toast.LENGTH_SHORT).show()
-        } else {
-            Prefs.setFloatingEnabled(this, false)
-            FloatingBubbleService.stop(this)
-        }
-        refreshPermissionsAndVisibility()
-    }
-
-    private fun syncSwitches(checked: Boolean) {
-        updatingSwitch = true
-        swFloatingMain.isChecked = checked
-        swFloatingDrawer.isChecked = checked
-        updatingSwitch = false
-    }
-
-    private fun refreshPermissionsAndVisibility() {
-        val hasOverlay = Settings.canDrawOverlays(this)
-        val hasUsage = hasUsageAccess()
-        val hasNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-
-        btnPermOverlay.text = if (hasOverlay) "✓ Overlay" else "Overlay"
-        btnPermUsage.text = if (hasUsage) "✓ Usage" else "Usage"
-        btnPermNotif.text = if (hasNotif) "✓ Alerts" else "Alerts"
-
-        val floatingActive = Prefs.isFloatingEnabled(this) && hasOverlay && hasUsage
-        syncSwitches(floatingActive)
-        if (floatingActive) FloatingBubbleService.start(this)
-
-        val allDone = hasOverlay && hasUsage && hasNotif && floatingActive
-        cardSetupPermissions.visibility = if (allDone) View.GONE else View.VISIBLE
-    }
-
     private fun openDrawer() {
         drawerScrim.visibility = View.VISIBLE
         drawerScrim.alpha = 0f
@@ -475,6 +498,10 @@ class MainActivity : Activity() {
                 .withEndAction {
                     sparkles.stop()
                     overlay.visibility = View.GONE
+                    // Prompt for mandatory notifications right after splash if not yet enabled
+                    if (!hasNotificationsEnabled()) {
+                        requestMandatoryNotifications(fromButton = false)
+                    }
                 }
                 .start()
         }

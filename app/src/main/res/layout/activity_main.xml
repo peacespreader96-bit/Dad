@@ -13,12 +13,11 @@
         android:orientation="vertical"
         android:paddingHorizontal="20dp">
 
-        <!-- MATHEMATICALLY CENTERED ROYAL TOP BAR -->
+        <!-- TOP UTILITY BAR: Menu (left) & Update (right) -->
         <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="60dp"
-            android:layout_marginTop="6dp"
-            android:layout_marginBottom="10dp">
+            android:layout_height="52dp"
+            android:layout_marginTop="4dp">
 
             <TextView
                 android:id="@+id/btnOpenDrawer"
@@ -33,36 +32,12 @@
                 android:clickable="true"
                 android:focusable="true" />
 
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="AMJAD KHAN"
-                    android:textColor="#F8DE86"
-                    android:textSize="20sp"
-                    android:textStyle="bold"
-                    android:fontFamily="serif"
-                    android:letterSpacing="0.14" />
-
-                <View
-                    android:layout_width="48dp"
-                    android:layout_height="1.5dp"
-                    android:layout_marginTop="3dp"
-                    android:background="#88D4AF37" />
-            </LinearLayout>
-
             <Button
                 android:id="@+id/btnCheckUpdate"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
                 android:layout_gravity="end|center_vertical"
-                android:paddingHorizontal="13dp"
+                android:paddingHorizontal="14dp"
                 android:background="@drawable/bg_pill_outline"
                 android:text="Update"
                 android:textAllCaps="false"
@@ -70,6 +45,36 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </FrameLayout>
+
+        <!-- ROYAL CENTERED HEADER (Below top bar, zero overlap) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingTop="8dp"
+            android:paddingBottom="18dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="AMJAD KHAN"
+                android:textColor="#F8DE86"
+                android:textSize="27sp"
+                android:textStyle="bold"
+                android:fontFamily="serif"
+                android:letterSpacing="0.16"
+                android:shadowColor="#66F8DE86"
+                android:shadowDx="0"
+                android:shadowDy="2"
+                android:shadowRadius="10" />
+
+            <View
+                android:layout_width="76dp"
+                android:layout_height="1.5dp"
+                android:layout_marginTop="6dp"
+                android:background="#99D4AF37" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tvUpdateStatus"
@@ -92,7 +97,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingTop="6dp"
+                android:paddingTop="4dp"
                 android:paddingBottom="16dp">
 
                 <!-- ROYAL STATS ROW (Saved / Failed) -->
@@ -159,7 +164,7 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- LIVE ACTIVE DOWNLOADS CARD (Visible whenever downloads are running) -->
+                <!-- LIVE ACTIVE DOWNLOADS CARD -->
                 <LinearLayout
                     android:id="@+id/cardActiveDownloads"
                     android:layout_width="match_parent"
@@ -221,7 +226,7 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- ONE-TIME PERMISSIONS CARD (Auto-hides once all permissions & SONU are ON) -->
+                <!-- MANDATORY ONE-TIME PERMISSIONS (Auto-hides once all 3 are granted) -->
                 <LinearLayout
                     android:id="@+id/cardSetupPermissions"
                     android:layout_width="match_parent"
@@ -231,39 +236,46 @@
                     android:padding="18dp"
                     android:layout_marginBottom="16dp">
 
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Required Permissions"
+                        android:textColor="#F8DE86"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Enable all 3 once — this box hides automatically."
+                        android:textColor="#94A3B8"
+                        android:textSize="12sp"
+                        android:layout_marginTop="2dp"
+                        android:layout_marginBottom="12dp" />
+
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical">
+                        android:orientation="horizontal">
 
-                        <TextView
+                        <Button
+                            android:id="@+id/btnPermNotif"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
-                            android:text="SONU Floating Button"
-                            android:textColor="#F8DE86"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
-
-                        <Switch
-                            android:id="@+id/swFloatingMain"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:layout_marginTop="14dp">
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_pill_outline"
+                            android:text="Notify"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp" />
 
                         <Button
                             android:id="@+id/btnPermOverlay"
                             android:layout_width="0dp"
                             android:layout_height="44dp"
                             android:layout_weight="1"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginHorizontal="3dp"
                             android:background="@drawable/bg_pill_outline"
                             android:text="Overlay"
                             android:textAllCaps="false"
@@ -275,28 +287,16 @@
                             android:layout_width="0dp"
                             android:layout_height="44dp"
                             android:layout_weight="1"
-                            android:layout_marginHorizontal="3dp"
-                            android:background="@drawable/bg_pill_outline"
-                            android:text="Usage"
-                            android:textAllCaps="false"
-                            android:textColor="#FFFFFF"
-                            android:textSize="13sp" />
-
-                        <Button
-                            android:id="@+id/btnPermNotif"
-                            android:layout_width="0dp"
-                            android:layout_height="44dp"
-                            android:layout_weight="1"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_pill_outline"
-                            android:text="Alerts"
+                            android:text="Usage"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textSize="13sp" />
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- RECENT ACTIVITY CARD (Last 5 downloads with 1-tap Retry on failed) -->
+                <!-- RECENT ACTIVITY CARD -->
                 <LinearLayout
                     android:id="@+id/cardRecentHistory"
                     android:layout_width="match_parent"
@@ -366,7 +366,7 @@
         android:clickable="true"
         android:focusable="true" />
 
-    <!-- SLIDE-OUT ADMIN SIDEBAR -->
+    <!-- SLIDE-OUT ADMIN SIDEBAR (Zero SONU text here) -->
     <ScrollView
         android:id="@+id/drawerPanel"
         android:layout_width="300dp"
@@ -486,7 +486,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="SONU Floating Button"
+                    android:text="Facebook Quick Button"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp" />
 
